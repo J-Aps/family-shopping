@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Family Shopping</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#1f6f54"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#fff;--fg:#1b1b1b;--mute:#666;--line:#e3e3e3;--acc:#1f6f54}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--mute:#aaa;--line:#333;--acc:#4fbf96}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.25 system-ui,sans-serif;padding:env(safe-area-inset-top) 12px calc(70px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:0 auto}
+h2{font-size:15px;margin:14px 0 2px}
+button,input,select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+input,select{font-size:16px;width:100%}
+select option{background:var(--bg)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;padding:16px 4px}
+nav button[aria-current=page]{color:var(--acc);font-weight:700}
+.row{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);min-height:44px}
+.row input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--acc)}
+.txt{flex:1;min-width:0;overflow-wrap:anywhere}.txt b{font-weight:600}
+.sub,.note{color:var(--mute);font-size:13px}.note{color:var(--acc)}
+.done{opacity:.5}.done b{text-decoration:line-through}
+.step{display:flex;align-items:center;gap:4px;flex:none}.step button{width:32px;height:32px;padding:0;font-size:18px}.step span{min-width:18px;text-align:center;font-weight:600}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.link{border:0;padding:2px 0;color:var(--acc);font-size:13px}
+.wide{flex:1}.stack>*{margin-bottom:8px}
+</style></head><body>
+<main id="app">Loading…</main>
+<nav id="nav"></nav>
+<script>
+const SHOPS=['Tesco','Aldi','B&M','Home Bargains'],KEY='family-shop';
+let state={shops:[...SHOPS],qty:{},got:{},notes:{},own:[],keeper:false},data=null,tab='list',find='';
+try{Object.assign(state,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}};
+const money=n=>'£'+n.toFixed(2);
+function el(tag,props,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(k.startsWith('on'))e[k]=v;else if(k in e)e[k]=v;else e.setAttribute(k,v)}e.append(...kids.filter(k=>k!==null&&k!==false));return e}
+const all=()=>[...data.items,...state.own.filter(o=>!data.items.some(i=>i.name.toLowerCase()===o.name.toLowerCase())).map(o=>({name:o.name,best:o.shop,product:o.details||'Added by you',details:o.details||'',prices:o.price?{[o.shop]:o.price}:{},aisle:99999,own:true}))];
+// Best shop if you use it, otherwise the other priced shop you do use.
+function where(i){if(state.shops.includes(i.best))return{shop:i.best,price:i.prices[i.best]};
+ const s=Object.keys(i.prices).find(s=>state.shops.includes(s));return s?{shop:s,price:i.prices[s],alt:true}:{shop:'Other shops',price:undefined}}
+const qty=i=>state.qty[i.name]||0;
+function change(fn){fn();save();render()}
+function row(i,mode){const w=where(i),n=qty(i),got=!!state.got[i.name],note=state.notes[i.name];
+ const box=el('input',{type:'checkbox','aria-label':(mode==='list'?'Got ':'Add ')+i.name,checked:mode==='list'?got:n>0,
+  onchange:e=>change(()=>{if(mode==='list')state.got[i.name]=e.target.checked;else{state.qty[i.name]=e.target.checked?1:0;delete state.got[i.name]}})});
+ const sub=[w.price!==undefined?money(w.price):null,mode==='add'?w.shop:null,i.product].filter(Boolean).join(' · ');
+ const txt=el('div',{className:'txt'},el('b',null,i.name),el('div',{className:'sub'},sub+(w.alt?' (check pack size)':'')),
+  note?el('div',{className:'note'},'Note: '+note):null,
+  mode==='add'?el('button',{className:'link',onclick:()=>{const v=prompt('Note for '+i.name+' (brand, size…)',note||'');if(v!==null)change(()=>{v.trim()?state.notes[i.name]=v.trim():delete state.notes[i.name]})}},note?'Edit note':'Add note'):null,
+  mode==='add'&&i.own?el('button',{className:'link',onclick:()=>request(i)},' · Request price check'):null,
+  mode==='add'&&i.own?el('button',{className:'link',onclick:()=>change(()=>{state.own=state.own.filter(o=>o.name!==i.name);delete state.qty[i.name];delete state.notes[i.name];delete state.got[i.name]})},' · Delete'):null);
+ const step=n>0||mode==='list'?el('div',{className:'step'},el('button',{'aria-label':'One less '+i.name,onclick:()=>change(()=>state.qty[i.name]=Math.max(0,n-1))},'−'),el('span',null,String(n)),el('button',{'aria-label':'One more '+i.name,onclick:()=>change(()=>state.qty[i.name]=n+1)},'+')):null;
+ return el('div',{className:'row'+(mode==='list'&&got?' done':'')},box,txt,step)}
+function listView(app){const mine=all().filter(i=>qty(i)>0).sort((a,b)=>a.aisle-b.aisle);
+ const total=mine.reduce((t,i)=>t+(where(i).price||0)*qty(i),0),un=mine.filter(i=>where(i).price===undefined).length;
+ app.append(el('div',{className:'bar'},el('b',{className:'wide'},mine.filter(i=>!state.got[i.name]).length+' left to get · about '+money(total)+(un?' + '+un+' unpriced':''))));
+ if(!mine.length)app.append(el('p',{className:'sub'},'Your list is empty. Tap "Add items" below to start.'));
+ for(const s of [...SHOPS,'Other shops']){const g=mine.filter(i=>!state.got[i.name]&&where(i).shop===s);if(g.length)app.append(el('h2',null,s+' ('+g.length+')'),...g.map(i=>row(i,'list')))}
+ const done=mine.filter(i=>state.got[i.name]);if(done.length)app.append(el('h2',null,'In the trolley'),...done.map(i=>row(i,'list')));
+ if(mine.length)app.append(el('div',{className:'bar'},el('button',{onclick:()=>change(()=>state.got={})},'Clear ticks'),el('button',{onclick:()=>{if(confirm('Clear your whole list?'))change(()=>{state.qty={};state.got={}})}},'Clear list'),el('button',{onclick:()=>share(mine)},'Share list')))}
+// On GitHub Pages the address is owner.github.io/repo, which gives the request inbox.
+function repo(){const h=location.hostname,r=location.pathname.split('/')[1];return h.endsWith('.github.io')&&r?h.slice(0,-10)+'/'+r:null}
+async function request(i){const title='Price check: '+i.name,body='Product: '+i.name+'\nBrand or size: '+(i.details||'any')+(state.notes[i.name]?'\nNote: '+state.notes[i.name]:'');
+ if(state.keeper&&repo()){window.open('https://github.com/'+repo()+'/issues/new?title='+encodeURIComponent(title)+'&body='+encodeURIComponent(body),'_blank');return}
+ try{if(navigator.share)await navigator.share({title,text:title+'\n'+body});else{await navigator.clipboard.writeText(title+'\n'+body);alert('Request copied. Send it to whoever looks after the app.')}}catch(e){}}
+async function share(mine){const text=mine.map(i=>qty(i)+' x '+i.name+' ('+where(i).shop+')'+(state.notes[i.name]?' - '+state.notes[i.name]:'')).join('\n');
+ try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);alert('List copied')}}catch(e){}}
+function addView(app){const box=el('div');
+ const fill=()=>{const q=find.trim().toLowerCase();box.replaceChildren(...all().filter(i=>(i.name+' '+i.product).toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name)).map(i=>row(i,'add')))};
+ const search=el('input',{type:'search',placeholder:'Find an item','aria-label':'Find an item',value:find,oninput:e=>{find=e.target.value;fill()}});
+ const name=el('input',{placeholder:'Something not listed','aria-label':'New item name'}),details=el('input',{placeholder:'Brand or size (optional)','aria-label':'Brand or size'}),price=el('input',{type:'number',inputMode:'decimal',step:'0.01',min:'0',placeholder:'Price (optional)','aria-label':'New item price'}),shop=el('select',{'aria-label':'Shop for new item'},...SHOPS.map(s=>el('option',{value:s},s)));
+ const add=()=>{const n=name.value.trim();if(!n)return;if(all().some(i=>i.name.toLowerCase()===n.toLowerCase())){alert('That item is already listed');return}change(()=>{state.own.push({name:n,details:details.value.trim(),shop:shop.value,price:parseFloat(price.value)||0});state.qty[n]=1})};
+ app.append(el('div',{className:'bar'},search),box,el('h2',null,'Add your own'),el('div',{className:'stack'},name,details,shop,price,el('button',{onclick:add},'Add to my list')),el('p',{className:'sub'},'To get it priced, find it in the list above and tap "Request price check". It joins everyone\'s list after a Sunday check.'));fill()}
+function shopsView(app){app.append(el('h2',null,'Which shops do you use?'),...SHOPS.map(s=>el('label',{className:'row'},el('input',{type:'checkbox',checked:state.shops.includes(s),onchange:e=>change(()=>state.shops=e.target.checked?[...state.shops,s]:state.shops.filter(x=>x!==s))}),el('span',{className:'txt'},s))),
+ el('p',{className:'sub'},'Prices checked '+data.checked+', using online prices for one local Aldi. Tesco items marked Clubcard need a Clubcard. Offers end and shelf prices can differ.'),
+ el('p',{className:'sub'},'Your list is saved on this phone only.'),
+ el('label',{className:'row'},el('input',{type:'checkbox',checked:state.keeper,onchange:e=>change(()=>state.keeper=e.target.checked)}),el('span',{className:'txt'},'I look after this app (send price requests straight to GitHub)')))}
+function render(){const y=scrollY,app=document.getElementById('app');app.replaceChildren();
+ ({list:listView,add:addView,shops:shopsView})[tab](app);
+ document.getElementById('nav').replaceChildren(...[['list','My list'],['add','Add items'],['shops','Shops']].map(([k,l])=>el('button',{'aria-current':tab===k?'page':'false',onclick:()=>{tab=k;render();scrollTo(0,0)}},l)));scrollTo(0,y)}
+fetch('prices.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{data=d;render()}).catch(()=>{document.getElementById('app').textContent='Could not load the prices. Connect to the internet and open the app again.'});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
